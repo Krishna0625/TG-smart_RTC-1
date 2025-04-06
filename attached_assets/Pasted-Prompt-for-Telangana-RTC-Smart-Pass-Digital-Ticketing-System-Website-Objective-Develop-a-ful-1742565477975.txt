@@ -1,0 +1,84 @@
+Prompt for Telangana RTC Smart Pass & Digital Ticketing System Website
+💡 Objective:
+Develop a fully functional, responsive, and user-friendly web-based platform for Telangana RTC to manage women’s smart passes and facilitate digital ticketing for general passengers. The system should allow:
+✅ Women passengers to apply for smart passes.
+✅ General passengers to buy digital tickets online.
+✅ Conductors to verify tickets using QR/NFC scanning.
+✅ Administrators to manage pass approvals, monitor ticketing, and prevent fraud.
+
+📌 Core Functional Modules & Features
+1️⃣ User Dashboard (Women Passengers & General Passengers)
+🔑 User Authentication & Access Control
+Mandatory Registration Before Login.
+Login Credentials:
+User ID (Email or Aadhaar for Women Passengers, Phone Number for General Passengers)
+Password-Based Login (No OTP, users create a password during registration).
+Role-Based Access:
+Women passengers, general passengers, conductors, and admins have separate dashboards.
+👩 Women Passengers: Smart Pass System
+📌 Smart Pass Application & Approval Process
+Women passengers can apply for a Smart Pass by providing:
+✅ Aadhaar Number
+✅ Name, Phone Number, and Photo
+✅ Address & Age Verification
+Track real-time application status (Pending, Approved, Rejected).
+Once approved, users can:
+✅ Download a QR-based Digital Smart Pass.
+✅ Request a Physical NFC Card (similar to an ATM card).
+📌 Travel Ticketing System
+View travel history (past trips and ticket details).
+Receive SMS-based digital tickets after every journey.
+🧑 General Passengers: Digital Ticketing System
+📌 User Registration & Login
+Register with Phone Number, Name, and Password.
+Login using User ID (Phone Number) and Password.
+📌 Buy Digital Tickets Online
+After login, passengers can purchase tickets by selecting:
+✅ Source & Destination
+✅ Passenger Type (Adult, Child, Senior Citizen)
+✅ Payment Mode:
+Online Payment (UPI, Credit/Debit Card, Wallets, Net Banking)
+Offline Payment (Pay Later via Conductor)
+📌 View & Manage Digital Tickets
+Users can see their purchased tickets in their dashboard.
+Digital ticket details include:
+✅ Bus Number & Route Number
+✅ Unique Ticket Number
+✅ Source & Destination (Bold Font)
+✅ Date & Time of Journey
+✅ Payment Status (Paid/Pending)
+✅ QR Code for Conductor Verification
+✅ Download/Print Ticket Option
+📌 Offline Ticketing Process
+If offline payment is selected, the user must provide their phone number to the conductor at the time of travel.
+Conductors can fetch user details, enter the source & destination, and issue a ticket that gets reflected in the system.
+2️⃣ Conductor Dashboard (Ticket Verification & Issuance)
+📌 Ticket Verification (Smart Pass & General Tickets)
+Conductors can scan NFC/QR codes to verify:
+✅ Women’s Smart Pass Validity
+✅ General Passenger Ticket Authenticity
+📌 Manual Ticket Issuance (For Offline Passengers)
+If a passenger has no pre-purchased ticket, conductors can manually enter:
+✅ Passenger Phone Number
+✅ Source & Destination
+✅ Passenger Type (Adult/Child/Senior Citizen)
+The system calculates the fare, and after payment, a QR-based digital ticket is generated & an SMS confirmation is sent.
+3️⃣ Admin Dashboard (RTC Management & Analytics)
+📌 Smart Pass Approval & Rejection
+Admins can review pending smart pass applications.
+For approved applications, generate and send a QR-based digital pass.
+If rejected, notify the user with a reason for rejection.
+📌 Ticket Sales & Usage Analytics
+Real-time dashboard showing:
+✅ Total Smart Passes Issued
+✅ Number of Digital Tickets Generated Today
+✅ Revenue from Online Ticket Sales
+✅ Top Routes by Ticket Sales
+✅ Most Active Conductors
+✅ Breakdown of Tickets Sold by Passenger Type (Adult/Child/Senior Citizen)
+📌 Fraud Detection & Prevention
+Monitor ticketing anomalies, such as:
+Multiple tickets issued for the same journey
+Unusual travel patterns
+Misuse of smart passes
+Provide alerts for potential fraud cases.

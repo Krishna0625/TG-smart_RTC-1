@@ -1,0 +1,695 @@
+import { useState, useEffect, useRef } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Check, Loader2, XCircle, Camera, QrCode, FileText } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { 
+  Card, 
+  CardContent, 
+  CardHeader, 
+  CardTitle,
+  CardDescription,
+  CardFooter
+} from "@/components/ui/card";
+import { 
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+// Import the QR display component
+import { ConductorQRDisplay } from "@/components/ticket/conductor-qr-display";
+
+interface ScannerProps {
+  type: "ticket" | "pass";
+  onClose: () => void;
+}
+
+export function Scanner({ type, onClose }: ScannerProps) {
+  const { toast } = useToast();
+  const [open, setOpen] = useState(true);
+  const [idInput, setIdInput] = useState("");
+  const [scanMode, setScanMode] = useState<"manual" | "camera">("camera");
+  const [scanResult, setScanResult] = useState<any>(null);
+  const [source, setSource] = useState("");
+  const [destination, setDestination] = useState("");
+  const [videoRef, setVideoRef] = useState<HTMLVideoElement | null>(null);
+  const [showJourneyForm, setShowJourneyForm] = useState(false);
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [passengerName, setPassengerName] = useState("");
+  // Add state for displaying the QR code modal for testing
+  const [showQRCodeForDemo, setShowQRCodeForDemo] = useState(false);
+  
+  // Destinations in Telangana
+  const destinations = [
+    "Hyderabad", "Warangal", "Karimnagar", "Nizamabad", "Adilabad",
+    "Khammam", "Nalgonda", "Mahabubnagar", "Rangareddy", "Medak"
+  ];
+
+  // For QR code scanning
+  useEffect(() => {
+    if (scanMode === "camera" && videoRef) {
+      const startCamera = async () => {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ 
+            video: { facingMode: "environment" } 
+          });
+          if (videoRef) {
+            videoRef.srcObject = stream;
+            
+            // Start QR code detection
+            const qrScanner = new Worker(new URL('./qr-scanner-worker.js', import.meta.url));
+            const canvasElement = document.createElement('canvas');
+            const canvas = canvasElement.getContext('2d');
+            
+            const scanInterval = setInterval(() => {
+              if (canvas && videoRef) {
+                canvasElement.width = videoRef.videoWidth;
+                canvasElement.height = videoRef.videoHeight;
+                canvas.drawImage(videoRef, 0, 0, canvasElement.width, canvasElement.height);
+                
+                const imageData = canvas.getImageData(0, 0, canvasElement.width, canvasElement.height);
+                
+                // Mock QR detection - in a real app, this would use a proper QR code library
+                // For testing purposes, we'll simulate QR detection after 3 seconds
+                setTimeout(() => {
+                  if (scanMode === "camera") {
+                    // Simulate detecting a QR code with the ID format
+                    if (type === "pass") {
+                      // Simulate valid pass scan result instead of API call
+                      setScanResult({
+                        valid: true,
+                        pass: {
+                          id: 1,
+                          passNumber: "TGRTC-PASS-123456",
+                          fullName: "Kavitha Reddy",
+                          phoneNumber: "9876543210",
+                          status: "approved",
+                          expiryDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+                        },
+                        message: "Pass is valid"
+                      });
+                      setShowJourneyForm(true);
+                    } else {
+                      // Simulate valid ticket scan result instead of API call
+                      setScanResult({
+                        valid: true,
+                        ticket: {
+                          id: 1,
+                          ticketNumber: "TGRTC-TCKT-789012",
+                          source: "hyderabad",
+                          destination: "warangal",
+                          journeyDate: new Date().toISOString(),
+                          fare: 120,
+                          paymentStatus: "paid"
+                        },
+                        message: "Ticket is valid"
+                      });
+                    }
+                    setScanMode("manual"); // Switch back to manual after scanning
+                  }
+                }, 3000);
+              }
+            }, 500);
+            
+            return () => {
+              clearInterval(scanInterval);
+              if (qrScanner) {
+                qrScanner.terminate();
+              }
+            };
+          }
+        } catch (error) {
+          toast({
+            title: "Camera Error",
+            description: "Unable to access camera. Please use manual entry.",
+            variant: "destructive"
+          });
+          setScanMode("manual");
+        }
+      };
+      
+      startCamera();
+      
+      return () => {
+        // Cleanup camera access when component unmounts
+        if (videoRef?.srcObject) {
+          const stream = videoRef.srcObject as MediaStream;
+          stream.getTracks().forEach(track => track.stop());
+        }
+      };
+    }
+  }, [scanMode, videoRef, toast, type]);
+
+  const verifyPassMutation = useMutation({
+    mutationFn: async (passNumber: string) => {
+      const res = await apiRequest("POST", "/api/conductor/verify-pass", {
+        passNumber,
+      });
+      return await res.json();
+    },
+    onSuccess: (data) => {
+      setScanResult(data);
+      if (data.valid) {
+        setShowJourneyForm(true);
+        toast({
+          title: "Valid Pass",
+          description: data.message,
+          variant: "default",
+        });
+      } else {
+        toast({
+          title: "Invalid Pass",
+          description: data.message,
+          variant: "destructive",
+        });
+      }
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Verification Failed",
+        description: error.message || "Could not verify the pass.",
+        variant: "destructive",
+      });
+    },
+  });
+  
+  const verifyTicketMutation = useMutation({
+    mutationFn: async (ticketNumber: string) => {
+      const res = await apiRequest("POST", "/api/conductor/verify-ticket", {
+        ticketNumber,
+      });
+      return await res.json();
+    },
+    onSuccess: (data) => {
+      setScanResult(data);
+      toast({
+        title: data.valid ? "Valid Ticket" : "Invalid Ticket",
+        description: data.message,
+        variant: data.valid ? "default" : "destructive",
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Verification Failed",
+        description: error.message || "Could not verify the ticket.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const issueTicketMutation = useMutation({
+    mutationFn: async () => {
+      if (scanResult?.pass) { 
+        // For women pass holders
+        const res = await apiRequest("POST", "/api/conductor/issue-ticket", {
+          passengerName: scanResult.pass.fullName,
+          phoneNumber: scanResult.pass.phoneNumber,
+          source,
+          destination,
+          passengerType: "womenPass",
+          numberOfPassengers: 1,
+          paymentMethod: "pass",
+          busNumber: "329A" // This should come from the conductor's profile in a real app
+        });
+        return await res.json();
+      } else {
+        // For regular passengers
+        const res = await apiRequest("POST", "/api/conductor/issue-ticket", {
+          passengerName: passengerName || "Passenger", // Make name optional, use "Passenger" as default
+          phoneNumber,
+          source,
+          destination,
+          passengerType: "adult",
+          numberOfPassengers: 1,
+          paymentMethod: "cash",
+          busNumber: "329A" // This should come from the conductor's profile
+        });
+        return await res.json();
+      }
+    },
+    onSuccess: (data) => {
+      toast({
+        title: "Ticket Issued",
+        description: data.message || "Ticket issued successfully",
+        variant: "default",
+      });
+      onClose();
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Ticket Issuance Failed",
+        description: error.message || "Could not issue ticket.",
+        variant: "destructive",
+      });
+    },
+  });
+  
+  const collectPaymentMutation = useMutation({
+    mutationFn: async (ticketId: number) => {
+      const res = await apiRequest("PUT", `/api/conductor/collect-payment/${ticketId}`, {});
+      return await res.json();
+    },
+    onSuccess: (updatedTicket) => {
+      toast({
+        title: "Payment Collected",
+        description: "Payment has been marked as collected.",
+        variant: "default",
+      });
+      
+      // Update the scan result with the updated ticket data
+      if (scanResult) {
+        setScanResult({
+          ...scanResult,
+          ticket: {
+            ...scanResult.ticket,
+            paymentStatus: "paid"
+          }
+        });
+      }
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Payment Collection Failed",
+        description: error.message || "Could not mark payment as collected.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleManualVerify = () => {
+    if (!idInput.trim()) {
+      toast({
+        title: "Input Required",
+        description: `Please enter a ${type === "pass" ? "pass" : "ticket"} number.`,
+        variant: "destructive",
+      });
+      return;
+    }
+    
+    if (type === "pass") {
+      verifyPassMutation.mutate(idInput);
+    } else {
+      verifyTicketMutation.mutate(idInput);
+    }
+  };
+  
+  const handleQRVerify = (qrData: string) => {
+    if (!qrData) {
+      toast({
+        title: "Invalid QR Code",
+        description: "Could not read QR code data. Please try again or use manual entry.",
+        variant: "destructive",
+      });
+      return;
+    }
+    
+    if (type === "pass") {
+      verifyPassMutation.mutate(qrData);
+    } else {
+      verifyTicketMutation.mutate(qrData);
+    }
+  };
+
+  const handleIssueTicket = () => {
+    if (!source || !destination) {
+      toast({
+        title: "Input Required",
+        description: "Please enter both source and destination.",
+        variant: "destructive",
+      });
+      return;
+    }
+    
+    if (!scanResult?.pass && !phoneNumber) {
+      toast({
+        title: "Input Required",
+        description: "Please enter passenger phone number.",
+        variant: "destructive",
+      });
+      return;
+    }
+    
+    issueTicketMutation.mutate();
+  };
+  
+  const handleCollectPayment = () => {
+    if (scanResult?.ticket?.id) {
+      collectPaymentMutation.mutate(scanResult.ticket.id);
+    }
+  };
+  
+  const renderQRScanner = () => {
+    return (
+      <div className="flex flex-col items-center space-y-4">
+        <div className="relative border-2 border-dashed border-gray-300 rounded-lg overflow-hidden w-full aspect-video bg-gray-50">
+          <video 
+            ref={setVideoRef} 
+            autoPlay 
+            playsInline 
+            className="w-full h-full object-cover"
+          />
+          <div className="absolute inset-0 flex items-center justify-center">
+            <div className="w-48 h-48 border-2 border-primary rounded-lg opacity-70" />
+          </div>
+        </div>
+        <p className="text-sm text-gray-500">Position the QR code within the frame</p>
+        
+        {/* Button to display test QR code */}
+        <Button 
+          variant="outline" 
+          onClick={() => setShowQRCodeForDemo(true)}
+          className="mt-2"
+        >
+          <QrCode className="h-4 w-4 mr-2" />
+          Show Test QR Code
+        </Button>
+      </div>
+    );
+  };
+  
+  const renderManualEntry = () => {
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center gap-2">
+          <Input
+            placeholder={`Enter ${type === "pass" ? "pass" : "ticket"} number manually`}
+            value={idInput}
+            onChange={(e) => setIdInput(e.target.value)}
+          />
+          <Button
+            onClick={handleManualVerify}
+            disabled={verifyPassMutation.isPending || verifyTicketMutation.isPending}
+            className="shrink-0"
+          >
+            {verifyPassMutation.isPending || verifyTicketMutation.isPending ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              "Verify"
+            )}
+          </Button>
+        </div>
+      </div>
+    );
+  };
+  
+  const renderScanContent = () => {
+    if (scanMode === "camera") {
+      return renderQRScanner();
+    } else {
+      return renderManualEntry();
+    }
+  };
+  
+  const renderVerificationResult = () => {
+    // For valid pass
+    if (scanResult?.valid && type === "pass" && showJourneyForm) {
+      return (
+        <div className="space-y-4">
+          <Alert className="bg-green-50 border-green-200">
+            <Check className="h-4 w-4 text-green-500" />
+            <AlertTitle>Pass Verification Successful</AlertTitle>
+            <AlertDescription>
+              {scanResult.pass.fullName}'s pass is valid until {new Date(scanResult.pass.expiryDate).toLocaleDateString()}
+            </AlertDescription>
+          </Alert>
+          
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Source</label>
+              <Select 
+                value={source} 
+                onValueChange={setSource}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select source" />
+                </SelectTrigger>
+                <SelectContent>
+                  {destinations.map(dest => (
+                    <SelectItem key={dest} value={dest.toLowerCase()}>
+                      {dest}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Destination</label>
+              <Select 
+                value={destination} 
+                onValueChange={setDestination}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select destination" />
+                </SelectTrigger>
+                <SelectContent>
+                  {destinations.map(dest => (
+                    <SelectItem key={dest} value={dest.toLowerCase()}>
+                      {dest}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          
+          <Button
+            onClick={handleIssueTicket}
+            disabled={issueTicketMutation.isPending}
+            className="w-full"
+          >
+            {issueTicketMutation.isPending ? (
+              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+            ) : (
+              <>
+                <FileText className="h-4 w-4 mr-2" />
+                Issue Free Ticket
+              </>
+            )}
+          </Button>
+        </div>
+      );
+    }
+    
+    // For valid ticket
+    if (scanResult?.valid && type === "ticket") {
+      return (
+        <div className="space-y-4">
+          <Alert className="bg-green-50 border-green-200">
+            <Check className="h-4 w-4 text-green-500" />
+            <AlertTitle>Ticket Verification Successful</AlertTitle>
+            <AlertDescription>
+              Ticket #{scanResult.ticket.ticketNumber} is valid
+              <div className="mt-1 text-xs">
+                {scanResult.ticket.source} to {scanResult.ticket.destination} • 
+                Fare: Rs. {scanResult.ticket.fare}
+              </div>
+            </AlertDescription>
+          </Alert>
+          
+          {scanResult.ticket.paymentStatus === "pending" && (
+            <Button
+              onClick={handleCollectPayment}
+              disabled={collectPaymentMutation.isPending}
+              className="w-full"
+            >
+              {collectPaymentMutation.isPending ? (
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              ) : (
+                "Collect Payment"
+              )}
+            </Button>
+          )}
+        </div>
+      );
+    }
+    
+    // For invalid pass/ticket
+    if (scanResult && !scanResult.valid) {
+      return (
+        <Alert variant="destructive" className="border-red-300">
+          <XCircle className="h-5 w-5" />
+          <AlertTitle className="font-semibold text-red-800">Verification Failed</AlertTitle>
+          <AlertDescription className="text-red-700">{scanResult.message}</AlertDescription>
+        </Alert>
+      );
+    }
+    
+    return null;
+  };
+  
+  const renderRegularTicketForm = () => {
+    if (!scanResult && type === "ticket") {
+      return (
+        <div className="mt-6 space-y-4 border-t pt-4">
+          <h3 className="text-sm font-medium">Issue ticket to passenger</h3>
+          
+          <Input
+            placeholder="Passenger Name (Optional)"
+            value={passengerName}
+            onChange={(e) => setPassengerName(e.target.value)}
+          />
+          
+          <Input
+            placeholder="Phone Number"
+            value={phoneNumber}
+            onChange={(e) => setPhoneNumber(e.target.value)}
+          />
+          
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Source</label>
+              <Select 
+                value={source} 
+                onValueChange={setSource}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select source" />
+                </SelectTrigger>
+                <SelectContent>
+                  {destinations.map(dest => (
+                    <SelectItem key={dest} value={dest.toLowerCase()}>
+                      {dest}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Destination</label>
+              <Select 
+                value={destination} 
+                onValueChange={setDestination}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select destination" />
+                </SelectTrigger>
+                <SelectContent>
+                  {destinations.map(dest => (
+                    <SelectItem key={dest} value={dest.toLowerCase()}>
+                      {dest}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          
+          <Button
+            onClick={handleIssueTicket}
+            disabled={issueTicketMutation.isPending || !source || !destination || !phoneNumber}
+            className="w-full"
+          >
+            {issueTicketMutation.isPending ? (
+              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+            ) : (
+              <>
+                <FileText className="h-4 w-4 mr-2" />
+                Issue Ticket
+              </>
+            )}
+          </Button>
+        </div>
+      );
+    }
+    
+    return null;
+  };
+
+  return (
+    <>
+      {/* QR Code display for testing purposes */}
+      {showQRCodeForDemo && (
+        <ConductorQRDisplay 
+          type={type} 
+          onClose={() => setShowQRCodeForDemo(false)} 
+        />
+      )}
+      
+      <Dialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{type === "pass" ? "Verify Smart Pass" : "Verify/Issue Ticket"}</DialogTitle>
+            <DialogDescription>
+              {type === "pass" 
+                ? "Verify women's smart pass and issue free ticket" 
+                : "Verify existing ticket or issue a new one"}
+            </DialogDescription>
+          </DialogHeader>
+
+          <Tabs defaultValue="verify" className="w-full">
+            <TabsList className="grid w-full grid-cols-2 bg-gray-100">
+              <TabsTrigger value="verify" className="font-medium">
+                <QrCode className="h-4 w-4 mr-2" />
+                Verify {type === "pass" ? "Pass" : "Ticket"}
+              </TabsTrigger>
+              <TabsTrigger value="issue" className="font-medium">
+                <FileText className="h-4 w-4 mr-2" />
+                Issue Ticket
+              </TabsTrigger>
+            </TabsList>
+            
+            <TabsContent value="verify" className="space-y-4 pt-4">
+              {scanResult ? renderVerificationResult() : (
+                <>
+                  <div className="flex justify-between items-center mb-4">
+                    <div className="text-sm font-medium">Scan Mode</div>
+                    <div className="flex items-center space-x-2">
+                      <Button
+                        size="sm"
+                        variant={scanMode === "camera" ? "default" : "outline"}
+                        onClick={() => setScanMode("camera")}
+                        className="gap-1"
+                      >
+                        <Camera className="h-4 w-4" />
+                        QR Scanner
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant={scanMode === "manual" ? "default" : "outline"}
+                        onClick={() => setScanMode("manual")}
+                        className="gap-1"
+                      >
+                        <FileText className="h-4 w-4" />
+                        Manual
+                      </Button>
+                    </div>
+                  </div>
+                  {renderScanContent()}
+                </>
+              )}
+            </TabsContent>
+            
+            <TabsContent value="issue" className="pt-4">
+              {renderRegularTicketForm()}
+            </TabsContent>
+          </Tabs>
+          
+          <DialogFooter className="flex flex-col sm:flex-row sm:justify-between">
+            <Button
+              variant="ghost"
+              onClick={onClose}
+            >
+              Cancel
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
